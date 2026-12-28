@@ -1,0 +1,41 @@
+const WebSocket = require('ws');
+const URL = 'ws://localhost:' + (process.env.PORT || 8099);
+const q = (room, user, dev) => `${URL}/?room=${room}&user=${encodeURIComponent(user)}&device=${dev}`;
+const log = (...a) => console.log(...a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function client(room, user, dev) {
+  const ws = new WebSocket(q(room, user, dev));
+  ws.msgs = []; ws.closeCode = null;
+  ws.on('message', d => ws.msgs.push(JSON.parse(d.toString())));
+  ws.on('close', c => ws.closeCode = c);
+  return ws;
+}
+(async () => {
+  const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+  const a = client('r1', 'Ahmad', 'devA'); await sleep(200);
+  ok(a.msgs[0]?.type === 'welcome' && a.msgs[0].online.length === 0, 'A welcome, nobody online');
+  const dup = client('r2', 'ahmad', 'devZ'); await sleep(200);
+  ok(dup.closeCode === 4001, 'duplicate name (other device, case-insens.) rejected with 4001');
+  const b = client('r1', 'سارة', 'devB'); await sleep(200);
+  ok(b.msgs[0]?.online?.includes('Ahmad'), 'B sees Ahmad online');
+  ok(a.msgs.some(m => m.type === 'presence' && m.user === 'سارة' && m.online), 'A gets presence online for B');
+  const pkt = { messageId: 'm1', roomId: 'r1', senderName: 'Ahmad', receiverName: 'سارة', timestamp: 1 };
+  a.send(JSON.stringify(pkt)); await sleep(200);
+  ok(b.msgs.some(m => m.messageId === 'm1'), 'B receives packet');
+  ok(!a.msgs.some(m => m.messageId === 'm1'), 'A does not get echo');
+  a.send(JSON.stringify({ ...pkt, messageId: 'spoof', senderName: 'سارة', receiverName: 'Ahmad' })); await sleep(200);
+  ok(!b.msgs.some(m => m.messageId === 'spoof'), 'spoofed sender dropped');
+  b.close(); await sleep(200);
+  ok(a.msgs.some(m => m.type === 'presence' && m.user === 'سارة' && !m.online), 'A gets presence offline for B');
+  a.send(JSON.stringify({ ...pkt, messageId: 'm2' })); await sleep(200);
+  const b2 = client('r1', 'سارة', 'devB'); await sleep(300);
+  ok(b2.msgs.some(m => m.messageId === 'm2'), 'queued message delivered when B reconnects');
+  b2.close(); await sleep(100);
+  const b3 = client('r1', 'سارة', 'devB'); await sleep(300);
+  ok(!b3.msgs.some(m => m.messageId === 'm2'), 'queue cleared after delivery');
+  const a2 = client('r3', 'Khaled', 'devA'); await sleep(200);
+  ok(a2.closeCode === null, 'same device may switch to a new name');
+  const x = client('r4', 'Ahmad', 'devX'); await sleep(200);
+  ok(x.closeCode === null, 'old name released after device switched');
+  process.exit(process.exitCode || 0);
+})();

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="mawjaAccent" format="color" />
+    <attr name="mawjaAccentDark" format="color" />
+    <attr name="mawjaAccent2" format="color" />
+    <attr name="mawjaCurlLight" format="color" />
+</resources>
